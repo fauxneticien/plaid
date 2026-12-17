@@ -281,7 +281,11 @@ export function planBuiltDocument(doc, targets, { name, metadata, mint }) {
   wordLayer.tokens = doc.words.map((w) =>
     withMetadata(
       { id: mint(), begin: w.begin, end: w.end },
-      Object.fromEntries(Object.entries(w.fields).filter(([key]) => isOrthographyKey(key))),
+      {
+        ...Object.fromEntries(Object.entries(w.fields).filter(([key]) => isOrthographyKey(key))),
+        // A word's own times, when its source has them (elan-parity: the ELAN import).
+        ...(w.timeBegin != null && w.timeEnd != null ? { timeBegin: w.timeBegin, timeEnd: w.timeEnd } : {}),
+      },
     ),
   );
   const morphemeLayer = layer(targets.morphemeLayerId);

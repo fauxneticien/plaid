@@ -1516,6 +1516,11 @@ function buildGroup(files, nodes, roles, options = {}) {
           sentenceIndex: si,
           fields: wordFields,
           morphemes,
+          // A word annotation with times of its own (an Included_In or
+          // Time_Subdivision word tier) keeps them, as given, in seconds like
+          // the alignment layer's. elan-parity divergence: stock Plaid keeps
+          // times on the alignment layer only.
+          ...(ann && isTimed(ann) ? { timeBegin: beginOf(ann), timeEnd: endOf(ann) } : {}),
         });
         stats.morphemes += morphemes.length;
       });

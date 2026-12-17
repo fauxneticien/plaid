@@ -377,6 +377,58 @@ describe('tier schema', () => {
     const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
     expect(doc.words.map((w) => doc.body.slice(w.begin, w.end))).toEqual(['los', 'perros']);
     expect(doc.words.map((w) => w.fields['W-POS'])).toEqual(['DET', 'NOUN']);
+    // elan-parity: the words keep their own times, in seconds.
+    expect(doc.words.map((w) => [w.timeBegin, w.timeEnd])).toEqual([
+      [0, 0.4],
+      [0.4, 1],
+    ]);
+  });
+
+  // elan-parity: Included_In word tiers (DoReCo's wd) keep their times as given;
+  // Symbolic_Subdivision words have none to keep.
+  it('keeps the times of an Included_In word tier and gives untimed words none', () => {
+    const xml = eafXml({
+      types: { u: null, wd: 'Included_In', sw: 'Symbolic_Subdivision' },
+      tiers: [
+        { id: 'ref@A', type: 'u', participant: 'A', anns: [['a1', 'nafsan ni', 1000, 2000]] },
+        {
+          id: 'wd@A',
+          type: 'wd',
+          parent: 'ref@A',
+          participant: 'A',
+          anns: [
+            ['w1', 'nafsan', 1000, 1450],
+            ['w2', 'ni', 1450, 2000],
+          ],
+        },
+        { id: 'ref@B', type: 'u', participant: 'B', anns: [['b1', 'kin tu', 3000, 4000]] },
+        {
+          id: 'wd@B',
+          type: 'sw',
+          parent: 'ref@B',
+          participant: 'B',
+          anns: [
+            ['v1', 'kin', 'b1', null],
+            ['v2', 'tu', 'b1', 'v1'],
+          ],
+        },
+      ],
+    });
+    const parsed = [readEaf(xml, 'x.eaf')];
+    const { nodes } = compareSchemas(parsed);
+    const roles = suggestRoles(nodes);
+    for (const n of nodes) {
+      if (n.baseName === 'ref') roles[n.key] = ROLES.UTTERANCE;
+      if (n.baseName === 'wd') roles[n.key] = ROLES.WORD;
+    }
+    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
+    const words = doc.words.map((w) => [doc.body.slice(w.begin, w.end), w.timeBegin, w.timeEnd]);
+    expect(words).toEqual([
+      ['nafsan', 1, 1.45],
+      ['ni', 1.45, 2],
+      ['kin', undefined, undefined],
+      ['tu', undefined, undefined],
+    ]);
   });
 
   // Also from real data: the Abui sample's tiers all hold one annotation, so the
