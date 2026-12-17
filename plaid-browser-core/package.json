@@ -1,0 +1,15 @@
+{
+  "name": "@larc-iu/plaid-browser-core",
+  "private": true,
+  "type": "module",
+  "description": "A TypeScript stand-in for plaid-core that answers /api/v1 from a local SQLite database (browser worker, Node, Electron). Study code for the ELAN-parity work, not a port.",
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1"
+  }
+}

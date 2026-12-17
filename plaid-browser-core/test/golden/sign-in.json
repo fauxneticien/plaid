@@ -1,0 +1,148 @@
+{
+ "about": "Requests stock plaid-igt (4c8fdf253) made to a fresh core at the same commit while signing in and opening the project list, with the core's responses (token replaced). Recorded 2026-12-16.",
+ "calls": [
+  {
+   "method": "POST",
+   "path": "/api/v1/login",
+   "query": "",
+   "request": "{\"user-id\":\"pin@example.com\",\"password\":\"pin-test-password\"}",
+   "status": 200,
+   "body": {
+    "token": "<token>"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/users/pin@example.com",
+   "query": "",
+   "request": null,
+   "status": 200,
+   "body": {
+    "user/id": "pin@example.com",
+    "user/display-name": "pin",
+    "user/is-admin": true,
+    "user/deactivated-at": null,
+    "user/avatar-hash": null
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/announcements",
+   "query": "?limit=1000",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/users/pin@example.com/data",
+   "query": "?prefix=igt%3Akeymap&include-values=true&limit=10",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/notifications",
+   "query": "?limit=100",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null,
+    "unread-count": 0
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/announcements",
+   "query": "?limit=1000",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/notifications",
+   "query": "?limit=100",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null,
+    "unread-count": 0
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/users/pin@example.com/data",
+   "query": "?prefix=igt%3Akeymap&include-values=true&limit=10",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/projects",
+   "query": "?limit=1000",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/projects",
+   "query": "?limit=1000",
+   "request": null,
+   "status": 200,
+   "body": {
+    "entries": [],
+    "next-cursor": null
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/info",
+   "query": "",
+   "request": null,
+   "status": 200,
+   "body": {
+    "limits": {
+     "announcement-body-length": 20000,
+     "announcement-title-length": 200,
+     "batch-operations": 1000,
+     "comment-body-length": 10000,
+     "guideline-body-length": 20000,
+     "guideline-title-length": 100,
+     "import-body-bytes": 16777216,
+     "json-body-bytes": 10485760,
+     "lock-expiration-ms": 60000,
+     "media-file-bytes": 209715200,
+     "metadata-depth": 10,
+     "metadata-key-count": 500,
+     "metadata-string-length": 10240,
+     "metadata-total-bytes": 1048576,
+     "password-min-length": 8,
+     "query-branches": 128,
+     "query-clause-depth": 64,
+     "user-data-value-bytes": 5242880
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+/**
+ * The browser backend in a dedicated worker: SQLite WASM in OPFS, answering requests the page shim
+ * (src/shim/page.ts) forwards.
+ *
+ * Messages in:  {type: 'init', admin: {email, password}}  once, first
+ *               {type: 'request', id, method, url, headers: [name, value][], body: ArrayBuffer | null}
+ * Messages out: {type: 'ready'} | {type: 'failed', message}
+ *               {type: 'response', id, status, headers: [name, value][], body: ArrayBuffer}
+ * Requests that arrive before the backend is ready wait for it.
+ */
+import schemaSql from '../sql/schema.generated.sql?raw';
+import { openWasmDb, opfsSecret } from '../../adapters/sqlite-wasm.ts';
+import { createBackend, type Backend } from './main.ts';
+
+let ready: Promise<Backend> | null = null;
+
+self.onmessage = async ({ data: m }: MessageEvent) => {
+  if (m.type === 'init') {
+    ready = (async () => createBackend({ db: await openWasmDb(), schemaSql, admin: m.admin, secret: await opfsSecret() }))();
+    ready.then(() => self.postMessage({ type: 'ready' }), (e) => self.postMessage({ type: 'failed', message: String(e?.message ?? e) }));
+    return;
+  }
+  if (m.type !== 'request') return;
+  let status = 500;
+  let headers: [string, string][] = [['content-type', 'application/json']];
+  let body: ArrayBuffer;
+  try {
+    if (!ready) throw new Error('browser backend: request before init');
+    const backend = await ready;
+    const res = await backend.handle(new Request(m.url, {
+      method: m.method, headers: m.headers, body: m.body && !['GET', 'HEAD'].includes(m.method) ? m.body : undefined,
+    }));
+    status = res.status;
+    headers = [...res.headers];
+    body = await res.arrayBuffer();
+  } catch (e) {
+    body = new TextEncoder().encode(JSON.stringify({ error: String((e as Error)?.message ?? e) })).buffer as ArrayBuffer;
+  }
+  (self as unknown as Worker).postMessage({ type: 'response', id: m.id, status, headers, body }, [body]);
+};
