@@ -21,7 +21,8 @@ server with `PLAID_SEED_DIR` (see `../plaid-browser-core/README.md`).
 ELAN's main window: menu bar (File > Open, View > Tier Dependencies, Options > frame length, time code format,
 Selection and Loop Mode; the rest greyed out), video viewer (when the recording is a video), the Controls tab
 (rate, volume, the linked file's volume and mute), the media controls, the waveform viewer and the timeline
-viewer. All viewers share one crosshair, one selection and one zoom.
+viewer. The waveform comes from the recording's peak pyramid when the server has one (read by range, so a long
+recording opens at once), else it is computed from the recording in the page and cached. All viewers share one crosshair, one selection and one zoom.
 
 | Feature | How |
 |---|---|

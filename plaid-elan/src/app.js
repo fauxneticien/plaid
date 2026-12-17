@@ -7,6 +7,7 @@
 import { PlaidClient } from '@larc-iu/plaid-client';
 import { CompositeRecording } from './media/composite.js';
 import { LocalPeakSource } from './peaks/sources/local-source.ts';
+import { RemotePeakSource } from './peaks/sources/remote-source.ts';
 import { chooseLevel, pairsBetween } from './peaks/core/levels.ts';
 import { tiersOf, annotationAt } from './tiers.js';
 import { FORMATS, formatTime, parseTime } from './timecode.js';
@@ -521,9 +522,15 @@ function keys() {
   });
 }
 
-// ---------- peaks: from the recording's bytes, in a worker, drawn while they grow, then cached in OPFS ----------
+// ---------- peaks: the recording's pyramid when the server has one (read in ranges), else from its bytes, in a
+// worker, drawn while they grow, then cached in OPFS ----------
 async function loadPeaks(el, doc) {
   const t0 = performance.now();
+  try {
+    S.peaks = await RemotePeakSource.open(`/api/v1/documents/${doc.id}/media/peaks/`, { Authorization: `Bearer ${S.client.token}` });
+    S.peaksHow = 'pyramid'; S.peaksMs = Math.round(performance.now() - t0);
+    return;
+  } catch { /* no pyramid: compute below */ }
   const v = /[?&]v=(\d+)-/.exec(doc.mediaUrl)?.[1];
   const blob = await (await fetch(el.currentSrc || el.src)).blob();
   const file = new File([blob], `${doc.id}`, { lastModified: Number(v ?? 0) }); // the cache is keyed on name + date
@@ -577,6 +584,11 @@ function drawWave() {
     const pxPerSec = 1000 / msPerPx();
     const level = chooseLevel(src.levels.map((l) => l.spp), src.sampleRate, pxPerSec * dpr);
     const L = src.levels[level];
+    { // ask for the pairs on screen (a pyramid loads them in ranges; computed peaks have them all), a chunk around
+      const { first } = pairsBetween(S.start, S.start, src.sampleRate, L.spp, L.pairs);
+      const { last } = pairsBetween(S.start + w / pxPerSec, S.start + w / pxPerSec, src.sampleRate, L.spp, L.pairs);
+      src.request?.(level, first - 8192, last + 8192);
+    }
     const mid = h / 2;
     // scaled to the recording's typical loudness: level 0's median peak at 60 % of the lane, gain at most 16
     src.gain ??= (() => {
