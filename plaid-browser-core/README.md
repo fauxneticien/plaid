@@ -41,8 +41,9 @@ cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     
 - **The worker** opens SQLite WASM in OPFS through the `opfs-sahpool` VFS (`src/adapters/sqlite-wasm.ts`). That VFS
   needs no SharedArrayBuffer, so the page needs no COOP/COEP headers. The token key sits beside the database as
   OPFS `jwt-secret.txt`.
-- **Seed (demos, manual checks):** `node scripts/make-seed.ts <slice.json> <out-dir> [<media file>]` replays a
-  recording into a database plus media files; start the dev server with `PLAID_SEED_DIR=<out-dir>` and a browser
+- **Seed (demos, manual checks):** `node scripts/make-seed.ts <slice.json> <out-dir> [<media file> [<peaks dir>]]`
+  replays a recording into a database plus media files, and puts a peak pyramid made by the batch pipeline
+  (`index.json` + `level-<n>.dat`) beside the recording; start the dev server with `PLAID_SEED_DIR=<out-dir>` and a browser
   with no database yet loads it on its first visit. The manifest carries a version: a browser whose database came
   from another version of the seed loads the new one in its place (edits made since are lost). Behind an HTTPS proxy add `PLAID_PUBLIC_HOST` and
   `PLAID_PUBLIC_PORT` (OPFS needs a secure context, so anything but localhost needs HTTPS).
@@ -70,7 +71,9 @@ cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     
     and `POST /span-layers/{id}/constraints/check` for `single-span`), and the recording's upload
     (`PUT /documents/{id}/media`);
   - opening a document: `GET /documents/{id}?include-body=true` (equal to the core's 951 KB answer for the
-    Nafsan document), `GET /projects/{id}/comments`, `POST /documents/{id}/media/link`;
+    Nafsan document), `GET /projects/{id}/comments`, `POST /documents/{id}/media/link`, and (elan-parity, in place
+    of the core's `/media/envelope`) `GET /documents/{id}/media/peaks/{file}`, the recording's peak pyramid read by
+    byte range; only a seed brings one;
   - the project page: `GET /projects/{id}/documents`, `/services`, `/jobs/active`, `/audit/last-edits`,
     `POST /query` (token totals per layer or document only) and `POST /query/token-counts` (word counts, with the
     Java regex the apps send translated to JS).

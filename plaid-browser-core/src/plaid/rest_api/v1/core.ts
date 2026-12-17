@@ -307,6 +307,25 @@ route('POST', '/documents/{id}/media/link', 'media', async (c) => {
     expiresAt: new Date(Date.now() + 6 * 3600 * 1000).toISOString() });
 });
 
+// The recording's peak pyramid (index.json + level-<n>.dat, the batch pipeline's layout), kept beside it under
+// peaks/<document id>/ and read in ranges, as a waveform viewer reads it from a static server. elan-parity
+// divergence, the counterpart of the core's /media/envelope (one envelope, PCM WAV only). ILLUSION: a pyramid
+// comes only with a seed (scripts/make-seed.ts); an uploaded recording has none, and the page computes its peaks.
+route('GET', '/documents/{id}/media/peaks/{file}', 'media', async (c) => {
+  readable(c, document.projectOf(c.db, c.params.id));
+  const name = c.params.file;
+  if (name !== 'index.json' && !/^level-\d+\.dat$/.test(name)) throw new HttpError(404, 'No such peaks file');
+  const file = await c.files.get(`peaks/${c.params.id}/${name}`);
+  if (!file) throw new HttpError(404, 'This recording has no peak pyramid');
+  const type = name.endsWith('.json') ? 'application/json' : 'application/octet-stream';
+  const range = /^bytes=(\d+)-(\d*)$/.exec(c.request.headers.get('range') ?? '');
+  if (!range) return new Response(file, { headers: { 'content-type': type, 'accept-ranges': 'bytes' } });
+  const start = Number(range[1]), end = Math.min(file.size - 1, range[2] ? Number(range[2]) : file.size - 1);
+  if (start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${file.size}` } });
+  return new Response(file.slice(start, end + 1), { status: 206, headers: {
+    'content-type': type, 'content-range': `bytes ${start}-${end}/${file.size}`, 'accept-ranges': 'bytes' } });
+});
+
 /** Find the route for a request under /api/v1 and run it. */
 export async function dispatch(env: Env, request: Request): Promise<Response> {
   const { db, secret, files } = env;
