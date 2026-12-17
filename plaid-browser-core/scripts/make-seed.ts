@@ -6,6 +6,7 @@
 // <media file> when one is given, else is skipped. Writes <out-dir>/manifest.json listing the files.
 import { readFileSync, rmSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { openNodeDb } from '../src/adapters/node-sqlite.ts';
 import { nodeFiles } from '../src/adapters/node-files.ts';
 import { createBackend } from '../src/plaid/server/main.ts';
@@ -39,5 +40,7 @@ for (const call of JSON.parse(readFileSync(slicePath, 'utf8')).calls) {
 }
 db.close();
 const files = ['plaid.db', ...readdirSync(join(out, 'media'), { withFileTypes: true }).filter((f) => f.isFile()).map((f) => `media/${f.name}`)];
-writeFileSync(join(out, 'manifest.json'), JSON.stringify({ files }, null, 1));
+// the version a browser compares with the seed it was loaded from (src/plaid/server/worker.ts)
+const version = createHash('sha256').update(readFileSync(join(out, 'plaid.db'))).digest('hex').slice(0, 16);
+writeFileSync(join(out, 'manifest.json'), JSON.stringify({ version, files }, null, 1));
 console.log('seed:', files.join(', '));

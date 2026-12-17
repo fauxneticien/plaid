@@ -9,15 +9,19 @@ import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import type { Db, Row, Value } from '../plaid/sql/datasource.ts';
 
 /**
- * Open (or create) the database `name` in this origin's OPFS pool. When the pool has no such database yet and
- * `seed` is given, the database is first loaded from the bytes it gives (a file made by scripts/make-seed.ts).
- * Answers whether it was seeded.
+ * Open (or create) the database `name` in this origin's OPFS pool. With a `seed` (a file made by
+ * scripts/make-seed.ts), the database is first loaded from it when the pool has none yet, or when `replace` says
+ * the one there came from another seed. Answers whether it was (re)seeded.
  */
-export async function openWasmDb(name = '/plaid.db', seed?: () => Promise<ArrayBuffer>): Promise<Db & { seeded: boolean }> {
+export async function openWasmDb(
+  name = '/plaid.db', seed?: () => Promise<ArrayBuffer>, replace = false,
+): Promise<Db & { seeded: boolean }> {
   const sqlite3 = await sqlite3InitModule();
   const pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'plaid-browser-core' });
   let seeded = false;
-  if (seed && !pool.getFileNames().includes(name)) {
+  const there = pool.getFileNames().includes(name);
+  if (seed && (!there || replace)) {
+    if (there) pool.unlink(name);
     await pool.importDb(name, new Uint8Array(await seed()));
     seeded = true;
   }

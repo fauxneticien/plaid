@@ -43,7 +43,8 @@ cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     
   OPFS `jwt-secret.txt`.
 - **Seed (demos, manual checks):** `node scripts/make-seed.ts <slice.json> <out-dir> [<media file>]` replays a
   recording into a database plus media files; start the dev server with `PLAID_SEED_DIR=<out-dir>` and a browser
-  with no database yet loads it on its first visit. Behind an HTTPS proxy add `PLAID_PUBLIC_HOST` and
+  with no database yet loads it on its first visit. The manifest carries a version: a browser whose database came
+  from another version of the seed loads the new one in its place (edits made since are lost). Behind an HTTPS proxy add `PLAID_PUBLIC_HOST` and
   `PLAID_PUBLIC_PORT` (OPFS needs a secure context, so anything but localhost needs HTTPS).
 - **The account** is fixed at build time (`VITE_PLAID_LOCAL_EMAIL` / `VITE_PLAID_LOCAL_PASSWORD`; by default the
   test account the recordings use).
