@@ -7,7 +7,12 @@
  *
  * Built so far: the calls stock plaid-igt makes to sign in and list projects (fauxneticien/plaid#5, ENDPOINTS).
  */
-import { transactionAsync, type Db } from '../../sql/datasource.ts';
+import { transaction, transactionAsync, type Db } from '../../sql/datasource.ts';
+import type { Files } from '../../../adapters/files.ts';
+import * as document from '../../sql/document.ts';
+import * as storage from '../../media/storage.ts';
+import * as duration from '../../media/duration.ts';
+import * as query from '../../sql/query.ts';
 import * as config from '../../sql/config.ts';
 import * as project from '../../sql/project.ts';
 import * as user from '../../sql/user.ts';
@@ -15,9 +20,18 @@ import { HttpError, illusion, json, noContent, pageOf } from '../../util/http.ts
 import { login, requireUser } from './auth.ts';
 import { importHandler } from './imports.ts';
 
+/** What the routes run against: the database, the token key, and the files adapter (media). */
+export interface Env {
+  db: Db;
+  secret: string;
+  files: Files;
+}
+
 export interface Ctx {
   db: Db;
   secret: string;
+  files: Files;
+  env: Env;
   request: Request;
   url: URL;
   params: Record<string, string>;
@@ -173,7 +187,7 @@ route('POST', '/batch', 'batch', async (c) => {
           body: op.body !== undefined ? JSON.stringify(op.body) : undefined,
         });
         let res: Response;
-        try { res = await dispatch(c.db, c.secret, sub); } catch (e) {
+        try { res = await dispatch(c.env, sub); } catch (e) {
           if (!(e instanceof HttpError)) throw e;
           res = json({ error: e.message }, e.status);
         }
@@ -191,8 +205,77 @@ route('POST', '/batch', 'batch', async (c) => {
   }
 });
 
+// ---- plaid.rest-api.v1.document (the project's document list)
+/** A project the user may read, else 404 (as the core answers for a project hidden from the caller). */
+function readable(c: Ctx, projectId: string) {
+  if (!project.canRead(c.db, c.userId, projectId)) throw new HttpError(404, 'Project not found');
+}
+route('GET', '/projects/{id}/documents', 'project', (c) => {
+  readable(c, c.params.id);
+  return json(pageOf(document.list(c.db, c.params.id), limitOf(c.url), cursorOf(c.url)));
+});
+
+// ---- plaid.rest-api.v1.project: services and jobs
+// ILLUSION: a browser backend runs no NLP services (the core lists the ones registered with it), so there are no
+// jobs either: 204 is the core's answer when none is running.
+route('GET', '/projects/{id}/services', 'project', (c) => { readable(c, c.params.id); return json([]); });
+route('GET', '/projects/{id}/jobs/active', 'job', (c) => { readable(c, c.params.id); return noContent(); });
+
+// ---- plaid.rest-api.v1.audit
+// ILLUSION: no audit trail is kept yet, so a document's last edit is its modified time (the same instant the core's
+// last operation on it has, as long as every write bumps it).
+route('GET', '/projects/{id}/audit/last-edits', 'audit', (c) => {
+  readable(c, c.params.id);
+  return json(Object.fromEntries(c.db.all('SELECT id, modified_at FROM documents WHERE project_id = ?', [c.params.id])
+    .map((r) => [r.id, r.modified_at])));
+});
+
+// ---- plaid.rest-api.v1.query
+route('POST', '/query', 'query', async (c) => {
+  const body = await c.body();
+  for (const pid of body?.scope?.['project-ids'] ?? []) readable(c, String(pid));
+  return json(query.run(c.db, body));
+});
+route('POST', '/query/token-counts', 'query', async (c) => {
+  const { layers, value } = await c.body();
+  for (const l of layers ?? []) readable(c, project.ofLayer(c.db, 'token_layers', String(l)));
+  return json({ results: query.tokenCounts(c.db, (layers ?? []).map(String), value?.regex ?? null) });
+});
+
+// ---- plaid.rest-api.v1.media
+route('PUT', '/documents/{id}/media', 'media', async (c) => {
+  const pid = document.projectOf(c.db, c.params.id);
+  if (!project.canWrite(c.db, c.userId, pid)) throw new HttpError(403, 'Forbidden');
+  const form = await c.request.formData();
+  const file = form.get('file');
+  if (!(file instanceof File)) throw new HttpError(400, 'No file provided in multipart upload');
+  const named = storage.nameType(file);
+  if (await storage.find(c.files, c.params.id)) {
+    // ILLUSION: the core's 409 also carries media-exists and the stored file's media-url.
+    throw new HttpError(409, 'This document already has a recording');
+  }
+  const path = `media/${c.params.id}.${named.extension}`;
+  await c.files.put(path, file);
+  const seconds = await duration.seconds(file, named.extension);
+  try {
+    const version = transaction(c.db, () => {
+      if (seconds != null) {
+        c.db.run('INSERT OR REPLACE INTO document_media (document_id, duration) VALUES (?, ?)', [c.params.id, seconds]);
+      }
+      return document.bump(c.db, c.params.id);
+    });
+    const res = json({ message: 'Media file uploaded successfully', ...named }, 201);
+    res.headers.set('X-Document-Versions', JSON.stringify({ [c.params.id]: version }));
+    return res;
+  } catch (e) {
+    await c.files.delete(path);
+    throw e;
+  }
+});
+
 /** Find the route for a request under /api/v1 and run it. */
-export async function dispatch(db: Db, secret: string, request: Request): Promise<Response> {
+export async function dispatch(env: Env, request: Request): Promise<Response> {
+  const { db, secret, files } = env;
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/v1/, '');
   for (const r of routes) {
@@ -201,7 +284,7 @@ export async function dispatch(db: Db, secret: string, request: Request): Promis
     if (!m) continue;
     const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
     const userId = r.open ? '' : await requireUser(db, secret, request);
-    return r.handler({ db, secret, request, url, params, userId, body: () => request.json() });
+    return r.handler({ db, secret, files, env, request, url, params, userId, body: () => request.json() });
   }
   illusion(`${request.method} /api/v1${path}`);
 }

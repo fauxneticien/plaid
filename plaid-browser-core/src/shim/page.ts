@@ -4,7 +4,10 @@
  * (src/plaid/server/worker.ts), so the client and the apps stay unchanged. Every other request goes to the
  * network as before.
  *
- * Not yet: XMLHttpRequest (plaid-client-js uses it for uploads with progress) and streamed event responses.
+ * plaid-client-js sends uploads with progress through XMLHttpRequest, so that is taken too (`LocalXhr`): an
+ * /api/v1/ request goes through the same path, and any other is a plain XMLHttpRequest.
+ *
+ * Not yet: streamed event responses.
  */
 
 export interface ShimOptions {
@@ -49,5 +52,66 @@ export function installShim({ admin, prefix = '/api/v1/' }: ShimOptions): { work
     log.push({ method: request.method, path: url.pathname + url.search, status: m.status, ms: Math.round(performance.now() - t0) });
     return new Response(m.status === 204 ? null : m.body, { status: m.status, headers: m.headers });
   };
+  installXhr(prefix);
   return { worker, ready, log };
+}
+
+/**
+ * XMLHttpRequest for /api/v1/ requests, answered through the shimmed fetch. Only what plaid-client-js's xhrSend
+ * uses is done: open, setRequestHeader, send, abort, upload.onprogress (once, when the body has been handed over),
+ * onload / onerror / onabort, status, response (arraybuffer), getAllResponseHeaders.
+ */
+function installXhr(prefix: string) {
+  const Real = globalThis.XMLHttpRequest;
+  if (!Real) return;
+  class LocalXhr extends Real {
+    #local: { method: string; url: string; headers: Record<string, string>; abort: AbortController } | null = null;
+    #answer: { status: number; headers: Headers; body: ArrayBuffer } | null = null;
+    open(method: string, url: string | URL, ...rest: unknown[]) {
+      const u = new URL(url, location.href);
+      if (u.origin === location.origin && u.pathname.startsWith(prefix)) {
+        this.#local = { method, url: u.href, headers: {}, abort: new AbortController() };
+        return;
+      }
+      (super.open as any)(method, url, ...rest);
+    }
+    setRequestHeader(name: string, value: string) {
+      if (this.#local) this.#local.headers[name] = value;
+      else super.setRequestHeader(name, value);
+    }
+    send(body?: Document | XMLHttpRequestBodyInit | null) {
+      const local = this.#local;
+      if (!local) return super.send(body);
+      const size = body instanceof Blob ? body.size : body instanceof ArrayBuffer ? body.byteLength : null;
+      const fire = (type: string, init: ProgressEventInit = {}) => {
+        const e = new ProgressEvent(type, init);
+        this.dispatchEvent(e);
+      };
+      fetch(local.url, { method: local.method, headers: local.headers, body: body as BodyInit, signal: local.abort.signal })
+        .then(async (res) => {
+          if (size != null) {
+            const p = { loaded: size, total: size, lengthComputable: true };
+            this.upload.dispatchEvent(new ProgressEvent('progress', p));
+          }
+          this.#answer = { status: res.status, headers: res.headers, body: await res.arrayBuffer() };
+          fire('load');
+          fire('loadend');
+        }, (e) => {
+          fire(e?.name === 'AbortError' ? 'abort' : 'error');
+          fire('loadend');
+        });
+    }
+    abort() {
+      if (this.#local) this.#local.abort.abort();
+      else super.abort();
+    }
+    get status() { return this.#local ? (this.#answer?.status ?? 0) : super.status; }
+    get readyState() { return this.#local ? (this.#answer ? 4 : 1) : super.readyState; }
+    get response() { return this.#local ? (this.#answer?.body ?? null) : super.response; }
+    getAllResponseHeaders() {
+      if (!this.#local) return super.getAllResponseHeaders();
+      return this.#answer ? [...this.#answer.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n') : '';
+    }
+  }
+  globalThis.XMLHttpRequest = LocalXhr as typeof XMLHttpRequest;
 }

@@ -17,8 +17,11 @@ The folders and names follow `plaid-core/src/main/plaid/`, so each file has an o
 | `src/plaid/sql/*.ts` | `sql/*.clj` |
 | `src/plaid/sql/schema.generated.sql` | the database the core leaves after its migrations |
 
-- **Platform:** only `src/adapters/` touches it: `node-sqlite.ts` (built-in `node:sqlite`, for Node and Electron)
-  and `sqlite-wasm.ts` (SQLite WASM 3.55.0-build1 in OPFS, for the browser).
+- **Platform:** only `src/adapters/` touches it.
+  - `db`: `node-sqlite.ts` (built-in `node:sqlite`, for Node and Electron) and `sqlite-wasm.ts` (SQLite WASM
+    3.55.0-build1 in OPFS, for the browser).
+  - `files` (media): `node-files.ts` (a folder), `opfs-files.ts` (OPFS `plaid-files/`), `files.ts` (in memory,
+    for tests).
 - **Schema:** the core's own. `scripts/dump-schema.mjs` dumps it from a core started from this tree on an empty
   data folder: 42 tables, 55 indexes, and the 50 `schema_migrations` rows, which include the effect of its four code
   migrations.
@@ -40,10 +43,12 @@ cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     
   test account the recordings use).
 - **Checked headless** in Chromium and Firefox: sign-in and the project list make the same 10 calls as against a
   real core, all answered locally (1–50 ms). A reload keeps the database and the sign-in.
-- **Checked headless in Chromium:** IGT's "Import a Plaid IGT archive" screen imports the Nafsan archive
-  (12 calls, all local; the import itself about 0.5 s) and the project list shows it.
-- **Not yet:** `XMLHttpRequest`, which plaid-client-js uses for uploads with progress: IGT reports the media
-  upload of an import as failed. Streamed event responses.
+- **Uploads:** plaid-client-js sends them with `XMLHttpRequest` (for progress), so the shim replaces it too: an
+  `/api/v1/` request goes through the same path, any other is a plain `XMLHttpRequest`.
+- **Checked headless in Chromium and Firefox:** IGT's "Import a Plaid IGT archive" screen imports the Nafsan
+  archive with its 106 MB recording (import about 0.4 s, upload about 0.4 s), then the project list and the
+  project page show it with its word count (1,219, as on the core). Every call is answered locally with 2xx.
+- **Not yet:** streamed event responses.
 
 ## What it answers
 
@@ -52,7 +57,11 @@ cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     
     `/users/{id}/data`, `/announcements`, `/notifications`, `/projects`);
   - its archive import: `POST /imports`, `GET /projects/{id}`, `POST /batch`, config cells
     (`PUT`/`DELETE /{projects|…-layers}/{id}/config/{ns}/{key}`), layer constraints (`PUT …/constraints/{ns}`,
-    and `POST /span-layers/{id}/constraints/check` for `single-span`).
+    and `POST /span-layers/{id}/constraints/check` for `single-span`), and the recording's upload
+    (`PUT /documents/{id}/media`);
+  - the project page: `GET /projects/{id}/documents`, `/services`, `/jobs/active`, `/audit/last-edits`,
+    `POST /query` (token totals per layer or document only) and `POST /query/token-counts` (word counts, with the
+    Java regex the apps send translated to JS).
 - **Checked against the core:** an import of the Nafsan archive writes the same rows as the core at the pin (every
   layer with its config and constraints, 3,136 tokens, 3,577 spans, 3,251 metadata rows) and leaves the document
   at the same version (22).
@@ -66,6 +75,8 @@ npm test
 
 - `test/golden/*.json` hold requests stock `plaid-igt` made to a real core at the same commit, with the core's answers.
 - The test replays them on a fresh in-memory database and compares, with ids, times and tokens normalized.
+- A call marked `synthetic` was not recorded (the recorder sees fetch only, and uploads go by XHR): the test makes
+  it with a one-second WAV and doesn't compare its answer.
 - Recordings of real projects stay out of the repository. To replay those too, point `PLAID_GOLDEN_DIR` at a folder
   of them (same format): `PLAID_GOLDEN_DIR=… npm test`.
 
@@ -86,3 +97,9 @@ npm test
 - **Constraints** are stored without validation; only `single-span` can be checked.
 - **Requests are answered one at a time** (a batch holds its transaction across awaits).
 - **Batch references** to earlier answers are not resolved.
+- **Media:** the type comes from the upload's Content-Type or file name, not from sniffing the bytes; only WAV
+  durations are read; no waveform envelopes are made yet (the core makes them on upload).
+- **No NLP services or jobs:** the services list is empty and no job is ever running.
+- **Last edits** are the documents' modified times, since there is no audit trail yet.
+- **Queries:** only token totals grouped by layer or document; anything else answers 501 naming its shape.
+- **Word counts** don't retry the surface in NFC/NFD as the core does.

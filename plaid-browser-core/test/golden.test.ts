@@ -5,13 +5,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { openNodeDb } from '../src/adapters/node-sqlite.ts';
+import { memoryFiles } from '../src/adapters/files.ts';
 import { createBackend } from '../src/plaid/server/main.ts';
 
 const schemaSql = readFileSync(new URL('../src/plaid/sql/schema.generated.sql', import.meta.url), 'utf8');
 const admin = { email: 'pin@example.com', password: 'pin-test-password' };
 
 async function backend() {
-  return createBackend({ db: openNodeDb(':memory:'), schemaSql, admin, secret: 'test-secret' });
+  return createBackend({ db: openNodeDb(':memory:'), schemaSql, admin, secret: 'test-secret', files: memoryFiles() });
+}
+
+/** A multipart body holding one second of 8 kHz 16-bit mono silence as a WAV file, as IGT uploads a recording. */
+function wavUpload(): FormData {
+  const data = 8000 * 2;
+  const v = new DataView(new ArrayBuffer(44 + data));
+  const tag = (at: number, s: string) => [...s].forEach((ch, i) => v.setUint8(at + i, ch.charCodeAt(0)));
+  tag(0, 'RIFF'); v.setUint32(4, 36 + data, true); tag(8, 'WAVE');
+  tag(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  tag(36, 'data'); v.setUint32(40, data, true);
+  const form = new FormData();
+  form.append('file', new File([v.buffer], 'recording.wav', { type: 'audio/wav' }));
+  return form;
 }
 
 /** Ids by order of first appearance (keys sorted), times as <time>, tokens as <token>. */
@@ -53,17 +68,18 @@ for (const [file, url] of goldens) {
     const b = await backend();
     let token = '';
     for (const call of calls) {
-      const res = await b.handle(new Request(`http://plaid.local${call.path}${call.query}`, {
-        method: call.method,
-        headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-        body: call.request ?? undefined,
-      }));
+      const auth = token ? { authorization: `Bearer ${token}` } : {};
+      // A call marked synthetic was not recorded (the recorder sees fetch only; uploads go by XMLHttpRequest): it
+      // is made here with a small file of that kind, and its answer is not compared.
+      const res = await b.handle(new Request(`http://plaid.local${call.path}${call.query}`, call.synthetic === 'wav'
+        ? { method: call.method, headers: auth, body: wavUpload() }
+        : { method: call.method, headers: { 'content-type': 'application/json', ...auth }, body: call.request ?? undefined }));
       const text = await res.text();
       const body = text ? JSON.parse(text) : null;
       if (call.path === '/api/v1/login') token = body.token;
       const what = `${call.method} ${call.path}${call.query}`;
       assert.equal(res.status, call.status, `${what}: status (${JSON.stringify(body)})`);
-      assert.deepEqual(normalize(body), normalize(call.body), what);
+      if (!call.synthetic) assert.deepEqual(normalize(body), normalize(call.body), what);
     }
   });
 }
@@ -87,8 +103,8 @@ test('an unbuilt endpoint answers 501 and names itself', async () => {
   const b = await backend();
   const { token } = await (await b.handle(new Request('http://plaid.local/api/v1/login', {
     method: 'POST', body: JSON.stringify({ 'user-id': admin.email, password: admin.password }) }))).json();
-  const res = await b.handle(new Request('http://plaid.local/api/v1/projects/x/services',
+  const res = await b.handle(new Request('http://plaid.local/api/v1/projects/x/guidelines',
     { headers: { authorization: `Bearer ${token}` } }));
   assert.equal(res.status, 501);
-  assert.match((await res.json()).error, /not implemented: GET \/api\/v1\/projects\/x\/services/);
+  assert.match((await res.json()).error, /not implemented: GET \/api\/v1\/projects\/x\/guidelines/);
 });

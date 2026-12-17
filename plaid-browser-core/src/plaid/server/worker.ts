@@ -10,13 +10,14 @@
  */
 import schemaSql from '../sql/schema.generated.sql?raw';
 import { openWasmDb, opfsSecret } from '../../adapters/sqlite-wasm.ts';
+import { opfsFiles } from '../../adapters/opfs-files.ts';
 import { createBackend, type Backend } from './main.ts';
 
 let ready: Promise<Backend> | null = null;
 
 self.onmessage = async ({ data: m }: MessageEvent) => {
   if (m.type === 'init') {
-    ready = (async () => createBackend({ db: await openWasmDb(), schemaSql, admin: m.admin, secret: await opfsSecret() }))();
+    ready = (async () => createBackend({ db: await openWasmDb(), schemaSql, admin: m.admin, secret: await opfsSecret(), files: opfsFiles() }))();
     ready.then(() => self.postMessage({ type: 'ready' }), (e) => self.postMessage({ type: 'failed', message: String(e?.message ?? e) }));
     return;
   }
