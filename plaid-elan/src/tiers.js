@@ -3,12 +3,12 @@
 //   ref@S        independent (stereotype None): the time-alignment tokens, valued by the sentence layer's span
 //                layer "ref" when there is one (else the token's text)
 //   <span>@S     Symbolic Association of ref: the sentence layer's other span layers (ft, tx, …)
-//   <words>@S    Symbolic Subdivision of ref: the word tokens inside each utterance
+//   <words>@S    the word tokens inside each utterance: Included In when every one of them carries its own times
+//                (metadata timeBegin/timeEnd, which the fork's ELAN import keeps), else Symbolic Subdivision
 //   <morphs>@S   Symbolic Subdivision of words: the morpheme tokens inside each word (value: metadata `form`)
 //   <span>@S     Symbolic Association of morphs: the morpheme layer's span layers (gl, ps, …)
-// Plaid stores no times for words and morphs, so they are placed as ELAN places Symbolic Subdivisions: the parent's
-// interval divided into equal parts, in order. (An EAF can time-align them, as DoReCo's do: Plaid IGT's import drops
-// those times.)
+// Annotations without times of their own are placed as ELAN places Symbolic Subdivisions: the parent's interval
+// divided into equal parts, in order. Morphs never have times in Plaid.
 const COLOURS = ['#0b5394', '#b45f06', '#38761d', '#741b47', '#134f5c', '#7f6000'];
 const role = (layer) => layer?.config?.plaid?.role;
 
@@ -55,10 +55,13 @@ export function tiersOf(doc) {
     const add = (t, a) => { if (!t) return null; a.tier = t; t.annotations.push(a); return a; };
     const top = tier(refSpans ? 'ref' : U.name, null, 'None');
     const assocS = sSpans.filter((s) => s !== refSpans).map((s) => [s, tier(s.name, top, 'Symbolic Association')]);
-    const wd = W ? tier(W.name, top, 'Symbolic Subdivision') : null;
+    const mine = utts.filter((x) => speakerOf(x) === sp);
+    const timed = (w) => w.metadata?.timeBegin != null && w.metadata?.timeEnd != null;
+    const allTimed = mine.every((u) => (wordsOf.get(u.id) ?? []).every(timed)) && mine.some((u) => wordsOf.get(u.id)?.length);
+    const wd = W ? tier(W.name, top, allTimed ? 'Included In' : 'Symbolic Subdivision') : null;
     const mb = M && wd ? tier(M.name, wd, 'Symbolic Subdivision') : null;
     const assocM = mb ? mSpans.map((s) => [s, tier(s.name, mb, 'Symbolic Association')]) : [];
-    for (const u of utts.filter((x) => speakerOf(x) === sp)) {
+    for (const u of mine) {
       const b = u.metadata.timeBegin, e = u.metadata.timeEnd, sid = sentenceOf.get(u.id);
       const ua = add(top, { id: u.id, b, e, value: refSpans ? (refSpans.values.get(sid) ?? '') : txt(u) });
       for (const [s, t] of assocS) {
@@ -67,7 +70,8 @@ export function tiersOf(doc) {
       }
       const ws = wordsOf.get(u.id) ?? [];
       ws.forEach((w, k) => {
-        const wb = b + ((e - b) * k) / ws.length, we = b + ((e - b) * (k + 1)) / ws.length;
+        const [wb, we] = timed(w) ? [w.metadata.timeBegin, w.metadata.timeEnd]
+          : [b + ((e - b) * k) / ws.length, b + ((e - b) * (k + 1)) / ws.length];
         const wa = add(wd, { id: w.id, b: wb, e: we, value: txt(w), parent: ua });
         const ms = morphsOf.get(w.id) ?? [];
         ms.forEach((m, n) => {

@@ -25,7 +25,7 @@ viewer. All viewers share one crosshair, one selection and one zoom.
 
 | Feature | How |
 |---|---|
-| Tiers and their hierarchy, with stereotypes | Built from the document's layers (`src/tiers.js`): per participant, `ref` (None), the sentence spans (Symbolic Association), words and morphs (Symbolic Subdivision), the morph spans (Symbolic Association). Child tiers share their root's colour. View > Tier Dependencies lists them |
+| Tiers and their hierarchy, with stereotypes | Built from the document's layers (`src/tiers.js`): per participant, `ref` (None), the sentence spans (Symbolic Association), words (Included In when timed, else Symbolic Subdivision), morphs (Symbolic Subdivision), the morph spans (Symbolic Association). Child tiers share their root's colour. View > Tier Dependencies lists them |
 | Timeline viewer | Each annotation as ELAN marks it: a line under its interval with a tick at each boundary, the value above, a grey square when cut off. Time ruler (hideable), page mode or ticker mode, horizontal scroll bar |
 | Time zoom | 100 % = 10 ms per pixel. Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel, the slider at the bottom right, right click > Zoom (10 … 1000 %), Zoom to Selection |
 | Selection | Drag in the waveform or timeline (the view scrolls past the edges), Shift+click extends, click an annotation; light blue in every viewer. Ctrl+J/U and Ctrl+Shift+J/U move its boundaries, Shift+A centres it. Esc, Alt+Shift+C or the button clear it |
@@ -36,9 +36,10 @@ viewer. All viewers share one crosshair, one selection and one zoom.
 
 Cmd works for Ctrl on macOS.
 
-**Plaid stores no times for words and morphs.** An EAF can time-align them (DoReCo's are "Included In" tiers), but
-Plaid IGT's import keeps only the utterances' times, so these tiers are placed as ELAN places Symbolic
-Subdivisions: each parent's interval divided equally among its children.
+**Word times.** The fork's ELAN import keeps a timed word tier's times (Included In, Time Subdivision) as
+`timeBegin`/`timeEnd` metadata on the word tokens, as given; a participant whose words all carry them gets an
+Included In word tier here. Words without times, and morphs (Plaid keeps none for them), are placed as ELAN places
+Symbolic Subdivisions: each parent's interval divided equally among its children.
 
 ## Where the parts come from
 

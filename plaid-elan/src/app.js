@@ -165,7 +165,7 @@ function depsDialog() {
       `<td>${esc(t.parent?.name ?? '')}</td><td>${esc(t.participant)}</td><td>${t.annotations.length}</td></tr>`;
   }).join('');
   $('deps').innerHTML = `<table><tr><th>Tier</th><th>Stereotype</th><th>Parent</th><th>Participant</th><th>Annotations</th></tr>${rows}</table>` +
-    '<p style="font-size:12px;color:#555;max-width:560px">Symbolic Subdivision tiers have no times of their own: each parent annotation\'s interval is divided equally among its children, as ELAN does.</p>';
+    '<p style="font-size:12px;color:#555;max-width:560px">Symbolic Subdivision tiers have no times of their own: each parent annotation\'s interval is divided equally among its children, as ELAN does. Included In tiers carry their own times.</p>';
   $('deps-dialog').showModal();
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
