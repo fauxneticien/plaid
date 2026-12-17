@@ -406,11 +406,8 @@ function timeline() {
       e.preventDefault();
     });
     cv.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || e.metaKey) { // zoom: down out, up in
-        e.preventDefault();
-        const r = cv.getBoundingClientRect();
-        setZoom(S.zoom * (e.deltaY > 0 ? 1.15 : 1 / 1.15), true, tOf(e.clientX - r.left));
-      } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      if (e.ctrlKey || e.metaKey) return; // zoom: the window's listener below
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         e.preventDefault();
         setStart(S.start + ((e.deltaX || e.deltaY) * msPerPx()) / 1000);
       }
@@ -431,6 +428,21 @@ function timeline() {
       ], e.clientX, e.clientY);
     });
   }
+  // Ctrl+wheel, and a trackpad pinch (which browsers send as Ctrl+wheel), zoom the timeline wherever the pointer is,
+  // never the page: over a viewer the time under the pointer stays put, elsewhere the crosshair (setZoom). Safari
+  // sends pinches as gesture events instead; those are only kept from zooming the page.
+  addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const cv = ['wave', 'ruler', 'tiers'].map($).find((c) => {
+      const r = c.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+    });
+    const at = cv ? tOf(e.clientX - cv.getBoundingClientRect().left) : undefined;
+    const k = Math.abs(e.deltaY) < 50 ? 0.01 : 0.0015; // a pinch sends many small deltas, a wheel notch about 100
+    setZoom(S.zoom * Math.exp(Math.max(-1, Math.min(1, e.deltaY * k))), true, at);
+  }, { passive: false });
+  for (const type of ['gesturestart', 'gesturechange']) addEventListener(type, (e) => e.preventDefault(), { passive: false });
   addEventListener('mousemove', (e) => {
     const d = S.drag;
     if (!d) return;
