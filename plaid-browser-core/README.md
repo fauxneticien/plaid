@@ -32,13 +32,19 @@ The folders and names follow `plaid-core/src/main/plaid/`, so each file has an o
 cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     # http://127.0.0.1:5192/
 ```
 
-- **IGT is unchanged.** `igt/vite.config.mjs` is IGT's own Vite config with the `/api` proxy taken out and one script
-  injected before the app's: `src/shim/igt-entry.ts`.
+`../plaid-elan` (the ELAN-style page) runs on it the same way, through the same Vite plugin (`vite/plugin.mjs`).
+
+- **IGT is unchanged.** `igt/vite.config.mjs` is IGT's own Vite config passed through `vite/plugin.mjs`, which takes
+  the `/api` proxy out and injects one script before the app's: `src/shim/igt-entry.ts`.
 - **The shim** (`src/shim/page.ts`) starts the backend worker (`src/plaid/server/worker.ts`) and takes every
   same-origin `fetch` to `/api/v1/`. It keeps a log of what it answered (`window.__plaidBrowserCore.log`).
 - **The worker** opens SQLite WASM in OPFS through the `opfs-sahpool` VFS (`src/adapters/sqlite-wasm.ts`). That VFS
   needs no SharedArrayBuffer, so the page needs no COOP/COEP headers. The token key sits beside the database as
   OPFS `jwt-secret.txt`.
+- **Seed (demos, manual checks):** `node scripts/make-seed.ts <slice.json> <out-dir> [<media file>]` replays a
+  recording into a database plus media files; start the dev server with `PLAID_SEED_DIR=<out-dir>` and a browser
+  with no database yet loads it on its first visit. Behind an HTTPS proxy add `PLAID_PUBLIC_HOST` and
+  `PLAID_PUBLIC_PORT` (OPFS needs a secure context, so anything but localhost needs HTTPS).
 - **The account** is fixed at build time (`VITE_PLAID_LOCAL_EMAIL` / `VITE_PLAID_LOCAL_PASSWORD`; by default the
   test account the recordings use).
 - **Checked headless** in Chromium and Firefox: sign-in and the project list make the same 10 calls as against a
@@ -48,6 +54,9 @@ cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     
 - **Checked headless in Chromium and Firefox:** IGT's "Import a Plaid IGT archive" screen imports the Nafsan
   archive with its 106 MB recording (import about 0.4 s, upload about 0.4 s), then the project list and the
   project page show it with its word count (1,219, as on the core). Every call is answered locally with 2xx.
+- **Recordings play from OPFS.** A media element's request is no fetch, so it can't reach the worker: the shim
+  opens the file a media link names as an object URL and swaps it in when a media element's `src` is set to that
+  link.
 - **Not yet:** streamed event responses.
 
 ## What it answers
@@ -59,6 +68,8 @@ cd plaid-igt && npx vite --config ../plaid-browser-core/igt/vite.config.mjs     
     (`PUT`/`DELETE /{projects|…-layers}/{id}/config/{ns}/{key}`), layer constraints (`PUT …/constraints/{ns}`,
     and `POST /span-layers/{id}/constraints/check` for `single-span`), and the recording's upload
     (`PUT /documents/{id}/media`);
+  - opening a document: `GET /documents/{id}?include-body=true` (equal to the core's 951 KB answer for the
+    Nafsan document), `GET /projects/{id}/comments`, `POST /documents/{id}/media/link`;
   - the project page: `GET /projects/{id}/documents`, `/services`, `/jobs/active`, `/audit/last-edits`,
     `POST /query` (token totals per layer or document only) and `POST /query/token-counts` (word counts, with the
     Java regex the apps send translated to JS).
@@ -103,3 +114,7 @@ npm test
 - **Last edits** are the documents' modified times, since there is no audit trail yet.
 - **Queries:** only token totals grouped by layer or document; anything else answers 501 naming its shape.
 - **Word counts** don't retry the surface in NFC/NFD as the core does.
+- **Documents** are read whole only (`include-body=true`); vocabulary links are not read.
+- **Comments** are answered only while there are none.
+- **Media links** play only in this page (an object URL swapped in at the media element); the core serves the bytes
+  with ranges to any client holding the link.

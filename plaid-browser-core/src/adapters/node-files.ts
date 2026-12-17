@@ -1,5 +1,5 @@
 /** The `files` adapter for Node and Electron: a folder on disk (the core's data directory). */
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Files } from './files.ts';
 
@@ -11,7 +11,8 @@ export function nodeFiles(root: string): Files {
     },
     async get(path) {
       try {
-        return new Blob([await readFile(join(root, path))]);
+        const { mtimeMs } = await stat(join(root, path));
+        return new File([await readFile(join(root, path))], path.split('/').pop()!, { lastModified: Math.floor(mtimeMs) });
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw e;

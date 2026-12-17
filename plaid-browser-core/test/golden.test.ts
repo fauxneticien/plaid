@@ -40,6 +40,8 @@ function normalize(value: unknown): unknown {
       }
       if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(v)) return '<time>';
       if (/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(v)) return '<token>';
+      // a media URL's version is the stored file's time and size
+      if (/\/media\?v=\d+-\d+/.test(v)) return v.replace(/\/documents\/[^/]+\//, '/documents/<id>/').replace(/v=\d+-\d+/, 'v=<v>');
       return v;
     }
     if (Array.isArray(v)) return v.map(walk);
@@ -79,7 +81,9 @@ for (const [file, url] of goldens) {
       if (call.path === '/api/v1/login') token = body.token;
       const what = `${call.method} ${call.path}${call.query}`;
       assert.equal(res.status, call.status, `${what}: status (${JSON.stringify(body)})`);
-      if (!call.synthetic) assert.deepEqual(normalize(body), normalize(call.body), what);
+      // `ignore`: keys the slice says differ by design (a synthetic upload's length)
+      const drop = (x: any) => (x && call.ignore ? Object.fromEntries(Object.entries(x).filter(([k]) => !call.ignore.includes(k))) : x);
+      if (!call.synthetic) assert.deepEqual(normalize(drop(body)), normalize(drop(call.body)), what);
     }
   });
 }

@@ -242,6 +242,29 @@ route('POST', '/query/token-counts', 'query', async (c) => {
   return json({ results: query.tokenCounts(c.db, (layers ?? []).map(String), value?.regex ?? null) });
 });
 
+// ---- plaid.rest-api.v1.document (one document)
+async function mediaOf(c: Ctx, id: string) {
+  const v = await storage.version(c.files, id);
+  if (!v) return null;
+  const d = c.db.get('SELECT duration FROM document_media WHERE document_id = ?', [id]);
+  return { version: v.version, duration: d ? Number(d.duration) : null };
+}
+route('GET', '/documents/{id}', 'document', async (c) => {
+  readable(c, document.projectOf(c.db, c.params.id));
+  // ILLUSION: only the whole read is answered (the apps ask for it); without include-body the core leaves the
+  // layer contents out.
+  if (c.url.searchParams.get('include-body') !== 'true') illusion('reading a document without include-body');
+  return json(await document.get(c.db, c.params.id, await mediaOf(c, c.params.id)));
+});
+
+// ---- plaid.rest-api.v1.comment
+route('GET', '/projects/{id}/comments', 'comment', (c) => {
+  readable(c, c.params.id);
+  // ILLUSION: comments are answered only while there are none.
+  if (c.db.get('SELECT 1 AS one FROM comments LIMIT 1')) illusion('reading comments');
+  return json(pageOf([], limitOf(c.url), cursorOf(c.url)));
+});
+
 // ---- plaid.rest-api.v1.media
 route('PUT', '/documents/{id}/media', 'media', async (c) => {
   const pid = document.projectOf(c.db, c.params.id);
@@ -271,6 +294,17 @@ route('PUT', '/documents/{id}/media', 'media', async (c) => {
     await c.files.delete(path);
     throw e;
   }
+});
+
+// A link to play the recording from. The core's carries a media-token for an <audio> element, which sends no
+// Authorization header. ILLUSION: a media element's request never reaches this backend (it isn't a fetch), so the
+// page shim (src/shim/page.ts) turns this answer's url into an object URL of the file in OPFS.
+route('POST', '/documents/{id}/media/link', 'media', async (c) => {
+  readable(c, document.projectOf(c.db, c.params.id));
+  const v = await storage.version(c.files, c.params.id);
+  if (!v) throw new HttpError(404, 'This document has no recording');
+  return json({ url: `/api/v1/documents/${c.params.id}/media?v=${v.version}&media-token=local`, file: v.path,
+    expiresAt: new Date(Date.now() + 6 * 3600 * 1000).toISOString() });
 });
 
 /** Find the route for a request under /api/v1 and run it. */

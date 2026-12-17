@@ -30,3 +30,10 @@ export async function find(files: Files, documentId: string): Promise<{ path: st
   const name = (await files.list('media')).find((n) => n.startsWith(`${documentId}.`));
   return name ? { path: `media/${name}`, extension: name.slice(documentId.length + 1) } : null;
 }
+
+/** The media URL's `?v=`: the stored file's last-modified time and size, as storage.clj media-version. */
+export async function version(files: Files, documentId: string): Promise<{ path: string; version: string; file: File } | null> {
+  const found = await find(files, documentId);
+  const file = found && (await files.get(found.path));
+  return file && found ? { path: found.path, version: `${file.lastModified}-${file.size}`, file } : null;
+}

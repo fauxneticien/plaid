@@ -8,14 +8,24 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import type { Db, Row, Value } from '../plaid/sql/datasource.ts';
 
-/** Open (or create) the database `name` in this origin's OPFS pool. */
-export async function openWasmDb(name = '/plaid.db'): Promise<Db> {
+/**
+ * Open (or create) the database `name` in this origin's OPFS pool. When the pool has no such database yet and
+ * `seed` is given, the database is first loaded from the bytes it gives (a file made by scripts/make-seed.ts).
+ * Answers whether it was seeded.
+ */
+export async function openWasmDb(name = '/plaid.db', seed?: () => Promise<ArrayBuffer>): Promise<Db & { seeded: boolean }> {
   const sqlite3 = await sqlite3InitModule();
   const pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'plaid-browser-core' });
+  let seeded = false;
+  if (seed && !pool.getFileNames().includes(name)) {
+    await pool.importDb(name, new Uint8Array(await seed()));
+    seeded = true;
+  }
   const db = new pool.OpfsSAHPoolDb(name);
   db.exec('PRAGMA foreign_keys = ON');
   const bind = (params: Value[]) => (params.length ? (params as never) : undefined);
   return {
+    seeded,
     exec: (sql) => void db.exec(sql),
     all: (sql, params = []) => db.selectObjects(sql, bind(params)) as Row[],
     get: (sql, params = []) => (db.selectObject(sql, bind(params)) as Row | undefined) ?? undefined,

@@ -10,16 +10,20 @@
  * Not yet: streamed event responses.
  */
 
+import { opfsFiles } from '../adapters/opfs-files.ts';
+
 export interface ShimOptions {
   /** the first account, made when the local database has none */
   admin: { email: string; password: string };
   /** the path prefix to answer locally */
   prefix?: string;
+  /** a seed folder's URL (scripts/make-seed.ts), loaded when this origin has no database yet */
+  seed?: string;
 }
 
 export interface ShimCall { method: string; path: string; status: number; ms: number }
 
-export function installShim({ admin, prefix = '/api/v1/' }: ShimOptions): { worker: Worker; ready: Promise<void>; log: ShimCall[] } {
+export function installShim({ admin, prefix = '/api/v1/', seed }: ShimOptions): { worker: Worker; ready: Promise<void>; log: ShimCall[] } {
   /** every call answered locally, for tests and the stock take */
   const log: ShimCall[] = [];
   const worker = new Worker(new URL('../plaid/server/worker.ts', import.meta.url), { type: 'module' });
@@ -35,7 +39,7 @@ export function installShim({ admin, prefix = '/api/v1/' }: ShimOptions): { work
       }
     });
   });
-  worker.postMessage({ type: 'init', admin });
+  worker.postMessage({ type: 'init', admin, seed: seed ? new URL(seed, location.href).href : undefined });
 
   const networkFetch = globalThis.fetch.bind(globalThis);
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -50,10 +54,53 @@ export function installShim({ admin, prefix = '/api/v1/' }: ShimOptions): { work
       body ? [body] : []);
     const m = await answer;
     log.push({ method: request.method, path: url.pathname + url.search, status: m.status, ms: Math.round(performance.now() - t0) });
+    if (m.status === 200 && /\/documents\/[^/]+\/media\/link$/.test(url.pathname)) return mediaLink(m);
     return new Response(m.status === 204 ? null : m.body, { status: m.status, headers: m.headers });
   };
   installXhr(prefix);
+  installMediaSrc();
   return { worker, ready, log };
+}
+
+/**
+ * A media link, made playable. A media element's request is no fetch, so it never reaches the worker, and the
+ * client puts its base URL in front of the link's url, so the link can't simply carry an object URL. The link keeps
+ * the core's form (a path under /api/v1/); here the file it names (`file`, a path in the files adapter) is opened in
+ * OPFS (read lazily by the browser, no copy) and its object URL is kept against that link, and setting a media
+ * element's src to the link (property or attribute) sets the object URL instead (`installMediaSrc`).
+ * ILLUSION: the core serves the bytes itself, with ranges, to any client holding the link.
+ */
+const objectUrls = new Map<string, string>();
+async function mediaLink(m: { status: number; headers: [string, string][]; body: ArrayBuffer }): Promise<Response> {
+  const link = JSON.parse(new TextDecoder().decode(m.body));
+  const at = new URL(link.url, location.href).pathname + new URL(link.url, location.href).search;
+  if (!objectUrls.has(at)) {
+    const file = await opfsFiles().get(link.file);
+    if (!file) return new Response(JSON.stringify({ error: 'Recording not found' }), { status: 404 });
+    objectUrls.set(at, URL.createObjectURL(file));
+  }
+  return new Response(JSON.stringify({ url: link.url, expiresAt: link.expiresAt }), { status: 200, headers: m.headers });
+}
+
+/** The object URL standing in for a media link, if `value` is one. */
+export function playableUrl(value: string): string {
+  try {
+    const u = new URL(value, location.href);
+    return (u.origin === location.origin && objectUrls.get(u.pathname + u.search)) || value;
+  } catch {
+    return value;
+  }
+}
+
+function installMediaSrc() {
+  const proto = HTMLMediaElement.prototype;
+  const src = Object.getOwnPropertyDescriptor(proto, 'src')!;
+  Object.defineProperty(proto, 'src', { ...src, set(v: string) { src.set!.call(this, playableUrl(String(v))); } });
+  const setAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (name: string, value: string) {
+    if (this instanceof HTMLMediaElement && name.toLowerCase() === 'src') value = playableUrl(String(value));
+    return setAttribute.call(this, name, value);
+  };
 }
 
 /**

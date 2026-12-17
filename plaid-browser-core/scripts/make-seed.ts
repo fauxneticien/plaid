@@ -1,0 +1,43 @@
+// A seed for a demo or a manual check: a database (and media files) the browser backend loads on its first start,
+// so a page opens with data already in it (see src/plaid/server/worker.ts, `seed`).
+//   node scripts/make-seed.ts <slice.json> <out-dir> [<media file>]
+// Replays the slice's requests (a golden recording, as test/golden.test.ts replays them) into <out-dir>/plaid.db,
+// with media files under <out-dir>/media/. A call marked synthetic (an upload the recorder could not see) uploads
+// <media file> when one is given, else is skipped. Writes <out-dir>/manifest.json listing the files.
+import { readFileSync, rmSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { openNodeDb } from '../src/adapters/node-sqlite.ts';
+import { nodeFiles } from '../src/adapters/node-files.ts';
+import { createBackend } from '../src/plaid/server/main.ts';
+
+const [slicePath, out, media] = process.argv.slice(2);
+if (!slicePath || !out) throw new Error('usage: node scripts/make-seed.ts <slice.json> <out-dir> [<media file>]');
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+const schemaSql = readFileSync(new URL('../src/plaid/sql/schema.generated.sql', import.meta.url), 'utf8');
+const db = openNodeDb(join(out, 'plaid.db'));
+const admin = { email: 'pin@example.com', password: 'pin-test-password' };
+const b = await createBackend({ db, schemaSql, admin, secret: 'seed', files: nodeFiles(out) });
+
+let token = '';
+for (const call of JSON.parse(readFileSync(slicePath, 'utf8')).calls) {
+  if (call.method === 'GET') continue;
+  const auth = token ? { authorization: `Bearer ${token}` } : {};
+  let init: RequestInit;
+  if (call.synthetic) {
+    if (!media) continue;
+    const form = new FormData();
+    form.append('file', new File([readFileSync(media)], basename(media), { type: media.endsWith('.wav') ? 'audio/wav' : '' }));
+    init = { method: call.method, headers: auth, body: form };
+  } else {
+    init = { method: call.method, headers: { 'content-type': 'application/json', ...auth }, body: call.request ?? undefined };
+  }
+  const res = await b.handle(new Request(`http://seed.local${call.path}${call.query}`, init));
+  const text = await res.text();
+  if (res.status >= 300) throw new Error(`${call.method} ${call.path}: ${res.status} ${text}`);
+  if (call.path === '/api/v1/login') token = JSON.parse(text).token;
+}
+db.close();
+const files = ['plaid.db', ...readdirSync(join(out, 'media'), { withFileTypes: true }).filter((f) => f.isFile()).map((f) => `media/${f.name}`)];
+writeFileSync(join(out, 'manifest.json'), JSON.stringify({ files }, null, 1));
+console.log('seed:', files.join(', '));
