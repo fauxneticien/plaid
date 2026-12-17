@@ -1,0 +1,19 @@
+{
+  "name": "@larc-iu/plaid-elan",
+  "private": true,
+  "type": "module",
+  "description": "An ELAN-style page over Plaid (fauxneticien/plaid#6): tiers on a timeline under the waveform, played as one recording",
+  "scripts": {
+    "dev": "vite --config vite.config.mjs"
+  },
+  "dependencies": {
+    "@larc-iu/plaid-client": "file:../plaid-client-js",
+    "mediabunny": "1.65.2"
+  },
+  "devDependencies": {
+    "vite": "8.3.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

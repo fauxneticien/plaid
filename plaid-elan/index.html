@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Plaid ELAN</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; background: #fafafa; color: #222; }
+  header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; background: #fff;
+    border-bottom: 1px solid #ddd; }
+  header .brand { font-weight: 700; }
+  main { padding: 8px 12px; }
+  #timeline { width: 100%; height: 320px; display: block; background: #fff; border: 1px solid #ddd; margin-top: 8px; }
+  #igt { margin-top: 8px; min-height: 90px; }
+  #igt .utt { background: #fff; border: 1px solid #ddd; padding: 6px 8px; margin-bottom: 6px; }
+  #igt .who { font-size: 11px; color: #777; }
+  #igt .tx, #igt .ft { font-size: 12px; color: #555; margin: 2px 0; }
+  #igt .words { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  #igt .w { font-weight: 600; }
+  #igt .ms { display: flex; gap: 6px; }
+  #igt .gl { font-size: 11px; color: #6b4fa0; }
+  #status { font-family: ui-monospace, monospace; font-size: 12px; color: #555; white-space: pre; margin-top: 6px; }
+  #error { color: #b00; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Plaid ELAN</span>
+  <select id="doc" aria-label="Document"></select>
+  <button id="play" disabled>Play</button>
+  <span id="clock">0:00.000</span>
+  <label>Rate <select id="rate"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select></label>
+</header>
+<main>
+  <div id="error"></div>
+  <canvas id="timeline"></canvas>
+  <div id="igt"></div>
+  <div id="status"></div>
+</main>
+<script type="module" src="/src/app.js"></script>
+</body>
+</html>
